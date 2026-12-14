@@ -10,6 +10,7 @@ Passwort: in .streamlit/secrets.toml  ->  password = "..."    oder Umgebungsvari
 import hmac
 import json
 import os
+from pathlib import Path
 from html import escape
 
 import numpy as np
@@ -25,9 +26,67 @@ import simulation as sim
 # =========================================================
 
 st.set_page_config(
-    page_title="Abwasser-Simulation: Verfahrensvergleich",
+    page_title="AIX-DEZI · Kommunales Abwasser",
     page_icon="💧",
     layout="wide",
+)
+
+
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+
+    :root {
+        --primary: #176B87;
+        --primary-light: #E8F3F7;
+        --accent: #38A3A5;
+        --background: #FFFFFF;
+        --surface: #FFFFFF;
+        --border: #E2E9ED;
+        --text: #20313B;
+        --muted: #71818A;
+    }
+
+    html, body, [class*="css"] {
+        font-family: 'DM Sans', sans-serif;
+    }
+
+    .stApp {
+        background: var(--background);
+        color: var(--text);
+    }
+
+    .block-container {
+        max-width: 1500px;
+        padding-top: 3rem;
+        padding-bottom: 3rem;
+    }
+
+.page-header {padding:16px 22px;background:linear-gradient(110deg,#eaf6f6,#f3f8fc);
+            color:#345365;border-radius:12px;margin-bottom:6px}
+.page-header h1 {color:#153b50;font-size:1.9rem;letter-spacing:-.03em;padding:4px 0}
+.page-header small {color:#146e71;letter-spacing:.11em;font-weight:700}
+
+    
+    @media (max-width: 768px) {
+        .block-container {
+            padding-top: 3rem;
+        }
+
+        .page-header {
+            padding: 19px;
+        }
+
+        .page-header h1 {
+            font-size: 1.6rem;
+        }
+    }
+    [data-testid="stMetric"] {border:1px solid #7595a54d;border-radius:12px;padding:12px 16px}
+    [data-testid="stMetricValue"] {font-size:clamp(1.2rem,2vw,1.85rem)}
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 
@@ -44,7 +103,7 @@ def check_password():
         return True
 
     soll = hole_passwort()
-    st.subheader("🔒 Passwortgeschützter Bereich")
+    st.subheader("Passwortgeschützter Bereich")
     if not soll:
         st.error("Es ist kein Passwort konfiguriert. Bitte `password` in `.streamlit/secrets.toml` "
                  "(bzw. in den Secrets der Hosting-Plattform) oder die Umgebungsvariable "
@@ -64,9 +123,19 @@ def check_password():
 if not check_password():
     st.stop()
 
-st.title("💧 Nanofiltration zur Entfernung von PFAS und Arzneimitteln aus kommunalem Abwasser")
+st.markdown(
+    """
+    <div class="page-header">
+        <small>AIX-DEZI &nbsp; / &nbsp; STEP CONSULTING</small>
+        <h1>Kommunales Abwasser</h1>
+        Vergleich von Ozonung und Nanofiltration (NF) zur Entfernung von PFAS und Arzneimitteln
+        mit optionaler Aktivkohlebehandlung (GAK) im NF-Konzept
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-with st.expander("💡 Bedienung & Modellübersicht", expanded=False):
+with st.expander("Bedienung & Modellübersicht", expanded=False):
     st.markdown("""
     Mit diesem Werkzeug kannst du Verfahren zur Spurenstoff- und PFAS-Entfernung vergleichen
     (Bestandssystem **Ozonung** gegenüber **Nanofiltration**, optional mit Aktivkohle).
@@ -75,11 +144,11 @@ with st.expander("💡 Bedienung & Modellübersicht", expanded=False):
 
     1. **Konzept wählen** (Seitenleiste): bestimmt die *Einzelansicht* und das Fließbild.
     2. **Parameter anpassen:** Alle Einstellungen in der Seitenleiste gelten auch für die
-       Registerkarte *Vergleich*.
+       Registerkarte *Konzeptvergleich*.
     3. **Zulaufkonzentrationen** unter dem Fließbild anpassen.
     4. **Ergebnisse** in den zwei Registerkarten ansehen:
-       * *Einzelkonzept:* Kennzahlen, Mengenströme, Energie, Stoffbilanz, Diagramme.
-       * *Vergleich:* Ozonung und NF nebeneinander mit denselben Eingaben.
+       * *Bilanz & Stoffströme:* Kennzahlen, Mengenströme, Energie, Stoffbilanz, Diagramme.
+       * *Konzeptvergleich:* Ozonung und NF mit denselben Eingaben.
 
     **Wichtige Hinweise**
 
@@ -94,23 +163,23 @@ with st.expander("💡 Bedienung & Modellübersicht", expanded=False):
 # 2. SEITENLEISTE
 # =========================================================
 
-st.sidebar.header("⚙️ Verfahrensauswahl")
+st.sidebar.header("Verfahrensauswahl")
 verfahrens_wahl = st.sidebar.radio(
     "Konzept (Einzelansicht & Fließbild)",
     ["Bestandssystem (Ozonung)", "Nanofiltration (NF)"],
 )
 ist_ozon = (verfahrens_wahl == "Bestandssystem (Ozonung)")
-st.sidebar.caption("Die Registerkarte *Vergleich* nutzt immer alle Einstellungen unten.")
+st.sidebar.caption("Die Registerkarte *Konzeptvergleich* nutzt immer alle Einstellungen unten.")
 
-with st.sidebar.expander("🔀 Hydraulik & Mengenströme", expanded=True):
+with st.sidebar.expander("Hydraulik & Mengenströme", expanded=True):
     q_feed = st.slider("Rohwasserzulauf Q (m³/h)", 10.0, 500.0, 100.0, 5.0)
     bypass = st.slider("Bypass-Anteil Bioablauf (nur NF)", 0.0, 0.80, 0.0, 0.05)
 
-with st.sidebar.expander("🧪 Ozonung", expanded=ist_ozon):
+with st.sidebar.expander("Ozonung", expanded=ist_ozon):
     ozon_dosis = st.slider("Ozon-Dosis (mg O₃ / L)", 1.0, 10.0, 4.0, 0.5)
     opex_ozon = st.slider("Spezifische Betriebskosten Ozonung (€/m³, Richtwert)", 0.010, 0.050, 0.018, 0.001)
 
-with st.sidebar.expander("🧬 Nanofiltration (Membran)", expanded=not ist_ozon):
+with st.sidebar.expander("Nanofiltration (Membran)", expanded=not ist_ozon):
     recovery = st.slider("Permeatausbeute Y", 0.50, 0.95, 0.80, 0.05)
     recycle = st.slider("Konzentrat-Rückführung in die Biologie (Anteil)", 0.0, 0.90, 0.20, 0.05)
     mwco = st.slider("Trenngrenze MWCO bei 90 % Rückhalt (Da)", 50, 500, 200, 10)
@@ -118,7 +187,7 @@ with st.sidebar.expander("🧬 Nanofiltration (Membran)", expanded=not ist_ozon)
     sigma = st.slider("Porenweitenverteilung (σ)", 0.1, 0.6, 0.3, 0.05)
     delta_p = st.slider("Membrandruck ΔP_NF (bar)", 4.0, 25.0, 10.0, 0.5)
 
-with st.sidebar.expander("🪨 Aktivkohle (GAK)", expanded=False):
+with st.sidebar.expander("Aktivkohle (GAK)", expanded=False):
     prod_gak = st.checkbox("Produktwasser-GAK aktivieren", value=False)
     konz_gak = st.checkbox("Konzentrat-GAK aktivieren (behandeltes Konzentrat wird wieder zugemischt)",
                            value=False)
@@ -151,7 +220,7 @@ with st.sidebar.expander("🪨 Aktivkohle (GAK)", expanded=False):
     else:
         mittelwert, lastabhaengig, n_inv = True, False, 0.5
 
-with st.sidebar.expander("🧫 Vorklärung & Biologie", expanded=False):
+with st.sidebar.expander("Vorklärung & Biologie", expanded=False):
     vkl_option = st.selectbox("Vorklärung Verweilzeit", list(sim.VORKLAERUNG_ETA.keys()), index=1)
     hrt_h = st.number_input("Aufenthaltszeit Belebung HRT (h)", 2.0, 48.0, 12.0, 1.0)
     srt = st.number_input("Schlammalter SRT (Tage)", 0.1, 100.0, 15.0, 1.0)
@@ -160,15 +229,15 @@ with st.sidebar.expander("🧫 Vorklärung & Biologie", expanded=False):
     if srt * 24.0 <= hrt_h:
         st.warning("Schlammalter muss größer als die Aufenthaltszeit sein.")
 
-with st.sidebar.expander("⚖️ Abwasserverordnung (AbwV)", expanded=False):
+with st.sidebar.expander("Abwasserverordnung (AbwV)", expanded=False):
     groessenklasse = st.selectbox("Anlagengrößenklasse", list(sim.GRENZWERTE_ABWV.keys()), index=3)
 grenzwert_csb = sim.GRENZWERTE_ABWV[groessenklasse]["CSB"]
 grenzwert_bsb5 = sim.GRENZWERTE_ABWV[groessenklasse]["BSB5"]
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("📄 Dokumentation")
+st.sidebar.subheader("Dokumentation")
 try:
-    with open("Begleitdokument.pdf", "rb") as pdf_file:
+    with Path(__file__).with_name("Begleitdokument.pdf").open("rb") as pdf_file:
         st.sidebar.download_button(
             label="📥 Begleitdokument öffnen / laden",
             data=pdf_file.read(),
@@ -182,7 +251,7 @@ except FileNotFoundError:
 # 3. PROZESSFLIEßBILD (SVG, schwarz-weiß)
 # =========================================================
 
-st.subheader("🗺️ Anlagen-Prozessfließbild")
+st.subheader("Prozessfließbild · " + verfahrens_wahl)
 
 
 def build_process_svg(is_ozon, has_bypass, aktivieren_gak, aktivieren_konz_gak, fl, q_feed):
@@ -322,7 +391,7 @@ st.divider()
 # 4. ZULAUFKONZENTRATIONEN
 # =========================================================
 
-st.header("🧪 Rohwasser-Zulaufkonzentrationen")
+st.subheader("Zulaufkonzentrationen")
 if "c_roh" not in st.session_state:
     st.session_state.c_roh = dict(sim.DEFAULT_CONCENTRATIONS)
 
@@ -377,6 +446,85 @@ def fmt_de(wert, stellen=0):
         return "–"
     text = f"{wert:,.{stellen}f}"
     return text.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def stufenvergleich(ergebnis, parameter):
+    """Stufenausgänge und Endwasser für ein Konzept aus den Modellwerten aufbauen."""
+    df, fl, k = ergebnis["df"], ergebnis["fl"], ergebnis["kenn"]
+    ozon = parameter["konzept"] == "ozon"
+    name = "Ozonung" if ozon else "Nanofiltration"
+    pfas = df["Gruppe"] == "PFAS"
+    phac = df["Gruppe"] == "PhAC"
+    paar = df["Substanzname"].isin(["PFOA", "PFOS"])
+    zeilen = []
+
+    def zeile(stufe, spalte, menge, reduktion, sec=None, kohle=None, kosten=None):
+        c = df[spalte]
+        gesamt = stufe == "Gesamt"
+        zeilen.append({
+            "Konzept": name, "Stufe": stufe, "SEC [kWh/m³]": sec,
+            "Kosten [€/m³]": kosten, "Ablauf [m³/h]": menge,
+            "Ø PFAS-Reduktion [%]": reduktion[pfas].mean(),
+            "Ø Arzneimittel-Reduktion [%]": reduktion[phac].mean(),
+            "PFAS-Summe [ng/L]": c[pfas].sum(),
+            "PFOA + PFOS [ng/L]": c[paar].sum(),
+            "CSB [mg/L]": c[df["Substanzname"] == "CSB"].iloc[0],
+            "BSB₅ [mg/L]": c[df["Substanzname"] == "BSB5"].iloc[0],
+            "Kohle [t/a]": kohle,
+            "Energie [kWh/a]": k["e_jahr_kwh"] if gesamt else None,
+            "Konzentrat zur GAK oder zum Abzug [m³/h]": fl["q_konz_aus"] if gesamt else None,
+            "PFAS im Produktwasser [ng/L]": k["pfas_sum_prod"] if gesamt else None,
+        })
+
+    roh = df["C_Rohwasser"]
+    zeile("Vorklärung", "C_Vorklaerung", parameter["q_feed"],
+          100 * (1 - df["C_Vorklaerung"] / roh.where(roh > 0)))
+    zeile("Biologie", "C_Bio_Ablauf", fl["q_bio"], df["Bio_Elimination_%"])
+    q_end = fl["q_prod"]
+    if ozon:
+        kosten = k["kosten_ozon_gesamt_m3"]
+        zeile("Ozonung", "C_Endwasser", q_end, df["Ozon_Elimination_%"],
+              k["spez_energie_kwh_m3"], kosten=kosten)
+    else:
+        kosten = k["kosten_nf_gesamt_m3"]
+        zeile("NF-Permeat", "C_Permeat", fl["q_perm"], df["R_NF_%"], k["sec_nf"])
+        if parameter["prod_gak"]:
+            zeile("Produktwasser-GAK", "C_Produktwasser", fl["q_prod"],
+                  df["GAK_Elimination_%"], k["p_gak_prod_kw"] / fl["q_prod"], k["kohle_prod_t_a"])
+        if parameter["konz_gak"]:
+            q_k = fl["q_konz_aus"]
+            q_end += q_k
+            zeile("Konzentrat-GAK", "C_Konzentrat_nach_GAK", q_k,
+                  df["Konz_GAK_Elimination_%"], k["p_gak_konz_kw"] / q_k if q_k else None,
+                  k["kohle_konz_t_a"])
+    zeile("Gesamt", "C_Endwasser", q_end, df["Konzentrationsreduktion_%"],
+          k["spez_energie_kwh_m3"], k["kohle_gesamt_t_a"], kosten)
+    return zeilen
+
+
+def zeige_vergleich(daten):
+    ansicht = daten.copy()
+    stellen = {"SEC [kWh/m³]": 3, "Kosten [€/m³]": 4, "Energie [kWh/a]": 0}
+    for spalte in daten.columns[2:]:
+        n = stellen.get(spalte, 2)
+        ansicht[spalte] = [fmt_de(v, n) if pd.notna(v) else "–" for v in daten[spalte]]
+    gesamt = ansicht.index[ansicht["Stufe"] == "Gesamt"]
+    stil = ansicht.style.set_properties(
+        subset=pd.IndexSlice[gesamt, :],
+        **{"background-color": "#E4F4F2", "color": "#124E52", "font-weight": "bold"})
+    st.dataframe(stil, width="stretch", hide_index=True, height=42 + 35 * len(ansicht),
+                 column_config={c: st.column_config.TextColumn(pinned=True)
+                                for c in ("Konzept", "Stufe")})
+    st.caption("Die Konzentrationen gelten für den jeweiligen Ablauf. Die Stufen zeigen die "
+               "modellierte Elimination bzw. den NF-Rückhalt. Gesamt vergleicht das Endwasser "
+               "mit dem Rohwasser und berücksichtigt Bypass, Rückführung und Zumischung.")
+    st.caption("SEC je m³ Stufenablauf, bei NF je m³ Permeat. Gesamtwerte für Energie und Kosten "
+               "je m³ Rohwasserzulauf umfassen Ozonung bzw. NF mit aktiven GAK-Stufen. "
+               "Ozonung nach dem Referenzwert der KA Aachen-Sörs (2018). "
+               "Ein Strich kennzeichnet nicht ausgewiesene oder undefinierte Werte.")
+    st.download_button("Konzeptvergleich als CSV herunterladen",
+                       daten.to_csv(index=False, sep=";", decimal=",", float_format="%.4f").encode("utf-8-sig"),
+                       file_name="abwasser_konzeptvergleich.csv", mime="text/csv")
 
 
 def zeige_zielwerte(kenn, ist_ozon_ansicht, konz_gak_aktiv):
@@ -498,7 +646,7 @@ def plot_frachtverteilung(df_res):
 # 6. REGISTERKARTEN (Einzelkonzept & Vergleich)
 # =========================================================
 
-tab_ein, tab_vgl = st.tabs(["📌 Einzelkonzept", "⚖️ Vergleich Ozonung ↔ NF"])
+tab_ein, tab_vgl = st.tabs(["Bilanz & Stoffströme", "Konzeptvergleich"])
 
 # ---------------------------------------------------------
 # 6.1 EINZELKONZEPT
@@ -511,7 +659,7 @@ with tab_ein:
 
     label = ("Bestandssystem (Ozonung)" if ist_ozon
              else f"Nanofiltration (Bypass: {int(round(bypass * 100))} %)")
-    st.header(f"🎯 Zielwertüberwachung: {label}")
+    st.subheader(f"Zielwertüberwachung: {label}")
     zeige_zielwerte(kenn, ist_ozon, konz_gak)
 
     if not ist_ozon:
@@ -531,7 +679,7 @@ with tab_ein:
 
 
     # Energie & Betriebsmittel
-    st.header("⚡ Energie, Betriebsmittel & Kosten")
+    st.subheader("Energie, Betriebsmittel & Kosten")
     ref = sim.ENERGIE_OZONUNG_AACHEN
     if ist_ozon:
         e1, e2, e3 = st.columns(3)
@@ -557,7 +705,7 @@ with tab_ein:
     st.divider()
 
     # Tabelle
-    st.header("📊 Detaillierte Stoffbilanz")
+    st.subheader("Detaillierte Stoffbilanz")
     spalten = ["Substanzname", "Gruppe", "Einheit", "C_Rohwasser", "Bio_Elimination_%"]
     if ist_ozon:
         spalten.append("Ozon_Elimination_%")
@@ -576,7 +724,7 @@ with tab_ein:
     st.dataframe(anzeige, use_container_width=True, hide_index=True)
 
     # Diagramme
-    st.subheader("📈 Konzentrationsverlauf und Frachtverteilung")
+    st.subheader("Konzentrationsverlauf und Frachtverteilung")
     stoffe_liste = df_res.loc[df_res["Gruppe"] != "Summenparameter", "Substanzname"].tolist()
     gewaehlt = st.selectbox("Substanz für das Verlaufsdiagramm", stoffe_liste,
                             index=stoffe_liste.index("PFOA") if "PFOA" in stoffe_liste else 0,
@@ -593,7 +741,7 @@ with tab_ein:
 # 6.2 VERGLEICH
 # ---------------------------------------------------------
 with tab_vgl:
-    st.header("⚖️ Vergleich Ozonung ↔ Nanofiltration")
+    st.subheader("Technologien und Gesamtergebnisse je Konzept")
     st.caption("Beide Konzepte werden mit denselben Eingaben (Zulauf, Biologie) und den jeweiligen "
                "Verfahrensparametern aus der Seitenleiste gerechnet.")
 
@@ -604,41 +752,7 @@ with tab_vgl:
     r_o, r_n = sim.simuliere(p_o), sim.simuliere(p_n)
     ko, kn = r_o["kenn"], r_n["kenn"]
 
-    zeilen = [
-        ("Ø Arzneimittel-Reduktion (Endwasser)", "%", "avg_phac_red", 1),
-        ("Ø PFAS-Reduktion (Endwasser)", "%", "avg_pfas_red", 1),
-        ("PFAS-Summe (Endwasser)", "ng/L", "pfas_sum_end", 0),
-        ("PFOA + PFOS (Endwasser)", "ng/L", "pfoa_pfos_end", 1),
-        ("PFAS-Summe (Produktwasser)", "ng/L", "pfas_sum_prod", 0),
-        ("CSB (Endwasser)", "mg/L", "csb_end", 1),
-        ("BSB5 (Endwasser)", "mg/L", "bsb_end", 1),
-        ("Spez. Energiebedarf je m³ Zulauf", "kWh/m³", "spez_energie_kwh_m3", 3),
-        ("Jahresenergie", "kWh/a", "e_jahr_kwh", 0),
-        ("Konzentrat (Abzug bzw. zur GAK)", "m³/h", "q_konz_aus", 1),
-        ("Kohlebedarf", "t/a", "kohle_gesamt_t_a", 1),
-        ("Spezifische Betriebskosten", "€/m³", "kosten_gesamt_m3", 4),
-    ]
-    
-    def get_gesamtkosten(kenn_dict, is_o):
-        if is_o:
-            return kenn_dict.get("kosten_ozon_gesamt_m3", p_basis["opex_ozon"])
-        else:
-            return kenn_dict.get("kosten_nf_gesamt_m3")
-
-    tabelle = pd.DataFrame({
-        "Kennzahl": [z[0] for z in zeilen],
-        "Einheit": [z[1] for z in zeilen],
-        "Ozonung": [
-            fmt_de(get_gesamtkosten(ko, True), z[3]) if z[2] == "kosten_gesamt_m3" else fmt_de(ko.get(z[2]), z[3])
-            for z in zeilen
-        ],
-        "Nanofiltration": [
-            fmt_de(get_gesamtkosten(kn, False), z[3]) if z[2] == "kosten_gesamt_m3" else fmt_de(kn.get(z[2]), z[3])
-            for z in zeilen
-        ],
-    })
-    st.dataframe(tabelle, use_container_width=True, hide_index=True)
-    st.caption("Der Energiewert der Ozonung ist der Referenzwert der KA Aachen-Sörs (2018).")
+    zeige_vergleich(pd.DataFrame(stufenvergleich(r_o, p_o) + stufenvergleich(r_n, p_n)))
 
     d_o = r_o["df"].set_index("Substanzname")
     d_n = r_n["df"].set_index("Substanzname")
@@ -663,7 +777,7 @@ with tab_vgl:
     # =====================================================
 
     st.divider()
-    st.subheader("💶 Spezifische Behandlungskosten")
+    st.subheader("Spezifische Behandlungskosten")
 
     kosten_nf = [
         ("Strom", kn["kosten_strom"], "#1f4e78"),
