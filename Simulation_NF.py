@@ -8,7 +8,6 @@ Passwort: in .streamlit/secrets.toml  ->  password = "..."    oder Umgebungsvari
 """
 
 import hmac
-import json
 import os
 from pathlib import Path
 from html import escape
@@ -17,7 +16,6 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-import streamlit.components.v1 as components
 
 import simulation as sim
 
@@ -248,143 +246,146 @@ except FileNotFoundError:
     st.sidebar.info("ℹ️ Begleitdokument derzeit nicht verfügbar.")
 
 # =========================================================
-# 3. PROZESSFLIEßBILD (SVG, schwarz-weiß)
+# 3. PROZESSFLIESSBILD
 # =========================================================
 
 st.subheader("Prozessfließbild · " + verfahrens_wahl)
+bildplatz = st.empty()
 
 
-def build_process_svg(is_ozon, has_bypass, aktivieren_gak, aktivieren_konz_gak, fl, q_feed):
-    parts = []
+def build_process_svg(res, p):
+    """Stromdaten der ausgewählten Simulation im gemeinsamen AIX-DEZI-Layout."""
+    df, fl = res["df"], res["fl"]
+    ozon = p["konzept"] == "ozon"
+    bypass_aktiv = fl["q_bypass"] > 0
+    pfas = df["Gruppe"] == "PFAS"
+    paar = df["Substanzname"].isin(["PFOA", "PFOS"])
+    csb = df["Substanzname"] == "CSB"
+    teile = []
+    dunkel = "#142939"
 
-    def text(x, y, label, cls="label", anchor="middle"):
-        return f'<text x="{x}" y="{y}" class="{cls}" text-anchor="{anchor}">{escape(label)}</text>'
+    def text(x, y, wert, groesse=16, gewicht=400, anker="start", farbe=dunkel):
+        teile.append(f'<text x="{x}" y="{y + groesse * 0.34}" font-size="{groesse}" '
+                     f'font-weight="{gewicht}" text-anchor="{anker}" fill="{farbe}">'
+                     f'{escape(str(wert))}</text>')
 
-    def line(points, arrow=False, cls="pipe"):
-        coords = " ".join(f"{x},{y}" for x, y in points)
-        marker = ' marker-end="url(#arrow)"' if arrow else ""
-        return f'<polyline points="{coords}" class="{cls}"{marker}/>'
+    def strom(x, y, titel, q, spalte):
+        c = df[spalte]
+        text(x, y, titel, 19, 700)
+        werte = [("Volumenstrom", q, "m³/h"), ("PFAS-Summe", c[pfas].sum(), "ng/L"),
+                 ("PFOA + PFOS", c[paar].sum(), "ng/L"), ("CSB", c[csb].iloc[0], "mg/L")]
+        for i, (name, wert, einheit) in enumerate(werte):
+            pos = y + 28 + 24*i
+            zahl = "< 0,01" if 0 < wert < 0.005 else fmt_de(wert, 2)
+            if len(zahl) > 10:
+                zahl = f"{wert:.2e}".replace(".", ",")
+            text(x, pos, name, 16, farbe="#536877")
+            text(x+190, pos, zahl, 16 if len(zahl) <= 8 else 14, 600, "end")
+            text(x+198, pos, einheit, 16, farbe="#536877")
 
-    def box(x, y, w, h, label):
-        return f"""
-        <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="5"/>
-        <text x="{x + w / 2}" y="{y + h / 2 + 5}" class="box-label" text-anchor="middle">{escape(label)}</text>
-        """
+    def stufe(x, y, name, beschreibung, info):
+        teile.append(f'<rect x="{x-80}" y="{y-45}" width="160" height="90" rx="8" '
+                     'fill="white" stroke="#151d22" stroke-width="1.8"/>')
+        text(x, y-20, name, 22, 700, "middle")
+        text(x, y+4, beschreibung, 15, 400, "middle")
+        text(x, y+26, info, 15, 400, "middle")
 
-    def junction(x, y):
-        return f'<circle cx="{x}" cy="{y}" r="3.5" class="junction"/>'
+    def leitung(pfad, gestrichelt=False):
+        stil = ' stroke-dasharray="7 5"' if gestrichelt else ""
+        teile.append(f'<path d="{pfad}" fill="none" stroke="{dunkel}" stroke-width="2"{stil}/>')
 
-    parts.append("""
-    <svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1280 310" preserveAspectRatio="xMidYMid meet" role="img">
-      <defs>
-        <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-          <path d="M0,0 L8,4 L0,8 Z" class="arrowhead"/>
-        </marker>
-      </defs>
-      <style>
-        text { font-family: Arial, sans-serif; font-size: 13px; fill: #000; }
-        .subtitle { font-size: 11px; fill: #444; }
-        .box-label { font-size: 14px; font-weight: bold; }
-        .label { font-size: 11px; fill: #222; }
-        .pipe { fill: none; stroke: #000; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-        .arrowhead { fill: #000; stroke: none; }
-        rect { fill: #fff; stroke: #000; stroke-width: 1.8; }
-        .junction { fill: #000; stroke: none; }
-      </style>
-    """)
+    def pfeil(x, y, oben=False):
+        spitze = "l-5 11 h10 Z" if oben else "l-10 -4 v8 Z"
+        teile.append(f'<path d="M{x} {y} {spitze}"/>')
 
-    parts.append(text(150, 15, "Vorklärung", "subtitle"))
-    parts.append(text(12, 91, "Kommunales", anchor="start"))
-    parts.append(text(12, 108, "Abwasser", anchor="start"))
-    parts.append(text(12, 126, f"Q = {q_feed:.0f} m³/h", "label", "start"))
-    parts.append(line([(100, 100), (128, 100)], arrow=True))
-    parts.append('<rect x="128" y="72" width="45" height="56" rx="3"/>')
-    for i in range(5):
-        x = 133 + i * 7
-        parts.append(f'<line x1="{x}" y1="77" x2="{x + 12}" y2="123" class="pipe"/>')
-    parts.append(line([(173, 100), (225, 100)], arrow=True))
+    def knoten(x, y):
+        teile.append(f'<circle cx="{x}" cy="{y}" r="5"/>')
 
-    parts.append(text(300, 15, "Biologische Reinigung", "subtitle"))
-    parts.append(box(225, 65, 150, 70, "Biologie"))
-    parts.append(line([(300, 135), (300, 175)], arrow=True))
-    parts.append(text(310, 168, "Schlammabzug", "label", "start"))
+    def abwaerts(x, y):
+        teile.append(f'<path d="M{x} {y} l-5 -11 h10 Z"/>')
 
-    if is_ozon:
-        parts.append(text(625, 15, "Ozonung", "subtitle"))
-        parts.append(line([(375, 100), (550, 100)], arrow=True))
-        parts.append(box(550, 65, 150, 70, "Ozonung"))
-        parts.append(line([(700, 100), (770, 100)], arrow=True))
-        parts.append(text(810, 94, "Gereinigtes", anchor="start"))
-        parts.append(text(810, 111, "Endwasser", anchor="start"))
-        parts.append(text(810, 128, f"Q = {q_feed:.0f} m³/h", "label", "start"))
+    # Gemeinsame Vorbehandlung. Bei Rückführung mischt sich das Konzentrat
+    # erst nach der Vorklärung in den Zulauf der Biologie.
+    strom(18, 155, "Rohabwasser", p["q_feed"], "C_Rohwasser")
+    leitung("M260 205 H296")
+    pfeil(296, 205)
+    stufe(376, 205, "Vorklärung", "CSB-Entfernung", fmt_de(100*p["vkl_eta"], 0) + " %")
+    leitung("M456 205 H520")
+    pfeil(520, 205)
+    stufe(600, 205, "Biologie", "Aufenthaltszeit", fmt_de(res["kenn"]["hrt_eff_h"], 1) + " h")
+    leitung("M600 250 V293")
+    abwaerts(600, 293)
+    text(600, 314, "Schlammabzug", 16, 400, "middle")
+    q_end = fl["q_prod"]
+
+    if ozon:
+        strom(285, 24, "Nach Vorklärung", p["q_feed"], "C_Vorklaerung")
+        strom(699, 64, "Bioablauf", fl["q_bio"], "C_Bio_Ablauf")
+        leitung("M680 205 H958")
+        pfeil(958, 205)
+        stufe(1038, 205, "Ozonung", "Ozondosis", fmt_de(p["ozon_dosis"], 1) + " mg/L")
+        leitung("M1118 205 H1170")
+        pfeil(1170, 205)
+        ende, hoehe = 1186, 365
     else:
-        parts.append(text(600, 15, "Nanofiltration", "subtitle"))
-        parts.append(line([(375, 100), (535, 100)], arrow=True))
-        if has_bypass:
-            parts.append(junction(430, 100))
-            parts.append(line([(430, 100), (430, 45), (700, 45), (700, 100)], arrow=True))
-            parts.append(text(565, 36, f"Bypass ({fl['q_bypass']:.1f} m³/h)", "subtitle"))
-            parts.append(junction(700, 100))
+        strom(445, 24, "Bioablauf", fl["q_bio"], "C_Bio_Ablauf")
+        leitung("M680 205 H740")
+        pfeil(740, 205)
+        stufe(820, 205, "NF", "Nanofiltration",
+              fmt_de(p["delta_p"], 1) + " bar · Y = " + fmt_de(100*p["recovery"], 0) + " %")
+        strom(914, 66, "NF-Permeat", fl["q_perm"], "C_Permeat")
+        if bypass_aktiv:
+            knoten(705, 205)
+            leitung("M705 205 V58 Q705 44 719 44 H1156 Q1170 44 1170 58 V205")
+            text(938, 22, "Bypass · " + fmt_de(fl["q_bypass"], 2) + " m³/h", 17, 600, "middle")
+            abwaerts(1170, 200)
+            knoten(1170, 205)
 
-        parts.append("""
-        <rect x="535" y="60" width="120" height="80" rx="5"/>
-        <text x="560" y="105" class="box-label" text-anchor="middle">NF</text>
-        <line x1="535" y1="61" x2="654" y2="139" stroke="#000" stroke-width="1.8"/>
-        """)
-
-        current_x = 655
-        if aktivieren_gak:
-            parts.append(text(795, 40, "Produktwasser-GAK", "subtitle"))
-            parts.append(line([(current_x, 100), (745, 100)], arrow=True))
-            parts.append(box(745, 70, 100, 60, "GAK"))
-            current_x = 845
-
-        mix_x = 900 if aktivieren_konz_gak else current_x + 50
-        parts.append(line([(current_x, 100), (mix_x, 100)], arrow=False))
-
-        parts.append(line([(595, 140), (595, 215)], arrow=False))
-        parts.append(junction(595, 215))
-        parts.append(line([(595, 215), (185, 215), (185, 125), (225, 125)], arrow=True))
-        parts.append(text(390, 206, f"Rückführung in Biologie ({fl['q_rez']:.1f} m³/h)", "label"))
-
-        if aktivieren_konz_gak:
-            parts.append(text(785, 222, "Konzentrat-GAK", "subtitle"))
-            parts.append(line([(595, 215), (595, 260), (730, 260)], arrow=True))
-            parts.append(box(730, 230, 110, 60, "Konz-GAK"))
-            parts.append(line([(840, 260), (mix_x, 260), (mix_x, 100)], arrow=True))
-            parts.append(junction(mix_x, 100))
-            parts.append(text(mix_x + 8, 200, "Gereinigtes Konzentrat", "label", "start"))
-            parts.append(text(610, 252, f"{fl['q_konz_aus']:.1f} m³/h", "label", "start"))
+        # Permeat und Bypass werden vor der Produktwasser-GAK gemischt.
+        if p["prod_gak"]:
+            leitung("M900 205 H1198")
+            pfeil(1198, 205)
+            stufe(1278, 205, "GAK", "Produktwasser", "EBCT " + fmt_de(p["prod_ebct"], 0) + " min")
+            leitung("M1358 205 H1422")
         else:
-            parts.append(line([(595, 215), (595, 260), (760, 260)], arrow=True))
-            parts.append(text(770, 264, f"Konzentrat-Abzug ({fl['q_konz_aus']:.1f} m³/h)", "label", "start"))
+            leitung("M900 205 H1422")
+        pfeil(1422, 205)
+        ende, hoehe = 1438, 486
 
-        parts.append(line([(mix_x, 100), (mix_x + 70, 100)], arrow=True))
-        parts.append(text(mix_x + 85, 90, "Gereinigtes", anchor="start"))
-        parts.append(text(mix_x + 85, 105, "Endwasser", anchor="start"))
-        
-        q_end_aktuell = q_feed if aktivieren_konz_gak else fl['q_prod']
-        parts.append(text(mix_x + 85, 120, f"Q = {q_end_aktuell:.1f} m³/h", "label", "start"))
+        leitung("M820 250 V426 Q820 440 834 440 H870")
+        if fl["q_rez"] > 0:
+            strom(545, 357, "NF-Konzentrat gesamt", fl["q_konz_ges"], "C_Konzentrat")
+            knoten(870, 440)
+            leitung("M870 440 V486 Q870 500 856 500 H502 Q488 500 488 486 V205", True)
+            knoten(488, 205)
+            pfeil(488, 210, oben=True)
+            text(679, 478, "Rückführung · " + fmt_de(fl["q_rez"], 2) + " m³/h", 17, 600, "middle")
+            hoehe = 525
+        if p["konz_gak"]:
+            strom(914, 298, "Zur Konzentrat-GAK", fl["q_konz_aus"], "C_Konzentrat")
+            leitung("M870 440 H1198")
+            pfeil(1198, 440)
+            stufe(1278, 440, "GAK", "Konzentrat", "EBCT " + fmt_de(p["konz_ebct"], 0) + " min")
+            leitung("M1358 440 H1376 Q1390 440 1390 426 V205")
+            knoten(1390, 205)
+            pfeil(1390, 210, oben=True)
+            strom(1438, 341, "Nach Konzentrat-GAK", fl["q_konz_aus"], "C_Konzentrat_nach_GAK")
+            q_end += fl["q_konz_aus"]
+        else:
+            leitung("M870 440 H1422")
+            pfeil(1422, 440)
+            strom(1438, 378, "Konzentratabzug", fl["q_konz_aus"], "C_Konzentrat")
+            hoehe = max(hoehe, 505)
 
-    parts.append("</svg>")
-    return "".join(parts)
+    strom(ende, 155, "Endwasser", q_end, "C_Endwasser")
+    breite = ende + 258
+    titel = "Ozonung" if ozon else "Nanofiltration"
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {breite} {hoehe}" '
+            f'role="img" aria-label="Prozessfließbild {titel}" '
+            f'font-family="Segoe UI, Arial, sans-serif" fill="{dunkel}">'
+            f'<rect width="{breite}" height="{hoehe}" fill="white"/>' + "".join(teile) + "</svg>")
 
 
-fl_svg = None if ist_ozon else sim.kreislauf_fluesse(q_feed, bypass, recovery, recycle)
-svg_schema = build_process_svg(
-    is_ozon=ist_ozon,
-    has_bypass=(not ist_ozon) and bypass > 0.0,
-    aktivieren_gak=(prod_gak and not ist_ozon),
-    aktivieren_konz_gak=(konz_gak and not ist_ozon),
-    fl=fl_svg,
-    q_feed=q_feed,
-)
-html_schema = f"""
-<div style="background: #ffffff; padding: 16px; border-radius: 8px; border: 1px solid #000000; width: 100%; box-sizing: border-box; overflow-x: auto;">
-    <div style="min-width: 820px; max-width: 1280px; margin: 0 auto;">{svg_schema}</div>
-</div>
-"""
-components.html(html_schema, height=370, scrolling=False)
 st.divider()
 
 # =========================================================
@@ -655,6 +656,7 @@ with tab_ein:
     p_ein = dict(p_basis)
     p_ein["konzept"] = "ozon" if ist_ozon else "nf"
     res = sim.simuliere(p_ein)
+    bildplatz.image(build_process_svg(res, p_ein), width="stretch")
     df_res, fl, kenn = res["df"], res["fl"], res["kenn"]
 
     label = ("Bestandssystem (Ozonung)" if ist_ozon
